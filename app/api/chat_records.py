@@ -42,3 +42,12 @@ async def send_chat_message(
         ) from exc
 
     return ChatResponse(conversation_id=conversation_id, reply=reply)
+
+
+@chat_router.get(
+    "/messages",
+    response_model=ChatResponse,
+    status_code=status.HTTP_200_OK,
+)
+def get_chat_messages():
+    pass

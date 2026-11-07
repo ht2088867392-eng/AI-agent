@@ -10,7 +10,7 @@ knowledge = KnowledgeService()
 @tool
 def knowledge_search(query: str) -> List[Document]:
     """在知识库中搜索信息。"""
-    return knowledge.search(query)
+    return knowledge.search().invoke(query)
 
 
 

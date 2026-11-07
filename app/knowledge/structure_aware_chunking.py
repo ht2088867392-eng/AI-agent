@@ -1,6 +1,5 @@
-
 """
-    4. 结构切分（Structure-aware Chunking）
+结构切分（Structure-aware Chunking）
 
 按文档自身的标题层级切块。每个块不仅包含当前层级的正文，还会把从根到当前标题的
 **所有父级标题**连带着放在块的最前面，这样单独看任意一个块，也能知道
@@ -15,7 +14,10 @@
 """
 
 import re
+from pathlib import Path
 from typing import List, Dict, Optional
+from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 # 标题行：# 后面必须跟空格，1~6 级（# 到 ######）
 heading_pat = re.compile(r'^(#{1,6})\s+(.*)$')
@@ -96,10 +98,10 @@ def _make_chunk(header_lines: List[str], body: str) -> Dict:
 
 # 结构切分
 def structure_chunk(
-    md_text: str,
-    split_level: Optional[int] = None,
-    max_len: int = 200,
-    min_len: int = 20,
+        md_text: str,
+        split_level: Optional[int] = None,
+        max_len: int = 200,
+        min_len: int = 20,
 ) -> List[Dict]:
     """结构切分。
 
@@ -147,16 +149,39 @@ def structure_chunk(
 
     return merged
 
+
+# 获取Document对象列表，用于向量化
+def _load_and_chunk(md_path: str | Path):
+    """读取原始 md 并按标题结构切块。"""
+    text = Path(md_path).read_text(encoding="utf-8")
+    chunks = structure_chunk(text, split_level=2)       # 控制切分层级
+    documents = [
+        Document(page_content=c["text"], metadata={**c["meta"], "source": Path(md_path).name}) for c in chunks
+    ]
+    if not documents:
+        splitter = RecursiveCharacterTextSplitter(
+            chunk_size=100,
+            chunk_overlap=20,
+            separators=["\n\n", "\n", "。", "！", "？", "；", "，", " ", ""],
+            keep_separator=False,
+            length_function=len,
+        )
+        documents = splitter.create_documents(
+            [text], metadatas=[{"source": Path(md_path).name}]  # source:文档的来源/出处
+        )
+    return documents
+
+
 # 演示入口
 if __name__ == '__main__':
     fp = open('../docs/结构切分-原始文本.txt', "r", encoding="utf-8")
-    text = fp.read()
+    _text = fp.read()
 
     for lv in [None, 2, 3, 4]:
-        chunks = structure_chunk(text, split_level=lv)
+        _chunks = structure_chunk(_text, split_level=lv)
         label = "最细层级(默认)" if lv is None else f"第 {lv} 级"
-        print(f"\n{'=' * 70}\n切分层级：{label}  →  共 {len(chunks)} 个块\n{'=' * 70}")
-        for i, ch in enumerate(chunks):
+        print(f"\n{'=' * 70}\n切分层级：{label}  →  共 {len(_chunks)} 个块\n{'=' * 70}")
+        for i, ch in enumerate(_chunks):
             print(f"---------- 块 {i + 1} ----------")
             print(ch["text"])
             print()
