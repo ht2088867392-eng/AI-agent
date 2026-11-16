@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     browser_extension_token: str
     DB_URI: str
     SILICONFLOW_API_KEY: str
+    halion_DEEPSEEK_API_KEY: str
+    halion_DEEPSEEK_URL:str
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
         extra='ignore'

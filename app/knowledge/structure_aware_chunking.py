@@ -48,7 +48,7 @@ def _build_tree(md_text: str) -> Dict:
                 stack.pop()
             stack[-1]["children"].append(node)
             stack.append(node)
-        elif line.strip():
+        else:
             stack[-1]["body"].append(line)
 
     return root
@@ -100,7 +100,7 @@ def _make_chunk(header_lines: List[str], body: str) -> Dict:
 def structure_chunk(
         md_text: str,
         split_level: Optional[int] = None,
-        max_len: int = 200,
+        max_len: int = 256,
         min_len: int = 20,
 ) -> List[Dict]:
     """结构切分。
@@ -122,19 +122,17 @@ def structure_chunk(
         if not body:
             continue
 
-        # 超长正文：按段落二次切分，每个子块同样前置父级标题链
+        # 超长正文：递归切分超长正文，每个子块同样前置父级标题链
         if len(body) > max_len:
-            paras = [p.strip() for p in body.split("\n\n") if p.strip()]
-            buf = ""
-            for p in paras:
-                if len(buf) + len(p) + 2 <= max_len:
-                    buf += ("\n\n" + p) if buf else p
-                else:
-                    if buf:
-                        chunks.append(_make_chunk(header_lines, buf))
-                    buf = p
-            if buf:
-                chunks.append(_make_chunk(header_lines, buf))
+            splitter = RecursiveCharacterTextSplitter(
+                chunk_size=max_len,
+                chunk_overlap=20,
+                separators=["\n\n", "\n", "。", "！", "？", "；", "，", " ", ""],
+                length_function=len,
+            )
+
+            for part in splitter.split_text(body):
+                chunks.append(_make_chunk(header_lines, part))
         else:
             chunks.append(_make_chunk(header_lines, body))
 
@@ -154,7 +152,7 @@ def structure_chunk(
 def _load_and_chunk(md_path: str | Path):
     """读取原始 md 并按标题结构切块。"""
     text = Path(md_path).read_text(encoding="utf-8")
-    chunks = structure_chunk(text, split_level=2)       # 控制切分层级
+    chunks = structure_chunk(text, split_level=6)       # 控制切分层级
     documents = [
         Document(page_content=c["text"], metadata={**c["meta"], "source": Path(md_path).name}) for c in chunks
     ]

@@ -36,3 +36,5 @@ pnpm-debug.log*
 /docs/
 
 /scripts/
+/app/knowledge/pdf_parser_chunking/
+/app/knowledge/Ragas/datasets/

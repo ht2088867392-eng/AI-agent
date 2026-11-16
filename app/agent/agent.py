@@ -2,26 +2,22 @@ from langchain.chat_models import init_chat_model
 from langchain.agents import create_agent
 from app.agent.skill_loader import load_skills, render_skill_catalog
 from dotenv import load_dotenv
+
+from app.models import get_ollama_embedding
 from app.tools.knowledge_tools import knowledge_search
 from app.tools.video_tools import find_title_video, find_latest_video, open_video
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from contextlib import asynccontextmanager
 from langgraph.store.postgres import AsyncPostgresStore
 from app.config import Config
-from langchain_openai import OpenAIEmbeddings
 from app.tools.skill_tools import build_load_skill_tool
-from langchain_core.prompts import  ChatPromptTemplate
+
 
 load_dotenv()
 
 DB_URI = Config.DB_URI
 
-embedding = OpenAIEmbeddings(
-    model="BAAI/bge-large-zh-v1.5",
-    api_key=Config.SILICONFLOW_API_KEY,
-    base_url="https://api.siliconflow.cn/v1",
-    check_embedding_ctx_length=False,
-)
+embedding = get_ollama_embedding
 
 model = init_chat_model(
     model="deepseek-chat",

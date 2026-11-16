@@ -33,8 +33,9 @@ class KnowledgeService:
         :param md_path:需要向量化文件的绝对路径
         """
         file_type = self.detect_file_type(md_path)
+        print(f"文件类型：{file_type}")
         # pdf文档向量化
-        if file_type == ".pdf":
+        if file_type == "pdf":
             documents = get_documents(md_path)
         # md文档向量化
         else:
@@ -56,7 +57,7 @@ class KnowledgeService:
             persist_directory=PERSIST_DIR,
         )
 
-    def search(self, k: int = 3):
+    def search(self, k: int = 6):
         """从已落盘的向量库检索。"""
         retriever = self.get_vectorstore().as_retriever(
             search_type="similarity",
