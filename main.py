@@ -4,18 +4,20 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
-from app.agent.agent import get_agent, memory_store, config
+from app.agent.agent import get_agent, config
 import asyncio
 from app.db.main import async_engine
 import traceback
+from app.chat.service import ChatService
+from app.memory.client import memory_service_context
 
 config = config
 
 
-async def run(agent, store) -> None:
+async def run(agent, memory_service) -> None:
     print("AI助手已启动。")
     print("输入 exit 或 quit 退出。")
-    # memory_service = MemoryService(store)
+    chat_service = ChatService(agent, memory_service)
     while True:
         try:
             user_input = input("\n你：").strip()
@@ -27,47 +29,12 @@ async def run(agent, store) -> None:
                 print("已退出。")
                 break
 
-            # # 读取长期记忆
-            # user_id = "user_001"
-            # memories = await memory_service.search(
-            #     user_id=user_id,
-            #     query=user_input,
-            # )
-            # memory_text = "\n".join(
-            #     m.value["text"]
-            #     for m in memories
-            # )
-            messages = [
-                # {
-                #     "role": "system",
-                #     "content": memory_text
-                # },
-                {
-                    "role": "user",
-                    "content": user_input
-                }
-            ]
-
-            # 调用agent
-            result = await agent.ainvoke(
-                {
-                    "messages": messages
-                },
-                config=config
+            _, final_message = await chat_service.send_message(
+                conversation_id=None,
+                thread_id=config["configurable"]["thread_id"],
+                message=user_input,
             )
-            final_message = result["messages"][-1].content
             print(f"\nAI：{final_message}")
-
-            # # 写入长期记忆
-            # extracted_memories = await extract_memories(
-            #     user_message=user_input,
-            #
-            # )
-            # for memory in extracted_memories:
-            #     await memory_service.save(
-            #         user_id=user_id,
-            #         memory=memory,
-            #     )
 
         except KeyboardInterrupt:
             print("\n已退出。")
@@ -81,9 +48,9 @@ async def run(agent, store) -> None:
 
 async def main() -> None:
     try:
-        async with memory_store() as store:
-            async with get_agent() as agent:
-                await run(agent, store)
+        async with memory_service_context() as memory_service:
+            async with get_agent(memory_service=memory_service) as agent:
+                await run(agent, memory_service)
     finally:
         await async_engine.dispose()  # 释放数据库连接池
 

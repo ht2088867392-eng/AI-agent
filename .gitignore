@@ -22,6 +22,8 @@ frontend/.npm-cache/
 
 # 本地应用数据
 app/knowledge/chroma_db/
+app/memory/data/
+.mem0-runtime/
 app/db/resources
 
 # IDE 与操作系统文件

@@ -6,14 +6,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.agent.agent import get_agent
 from app.api.chat_records import chat_router
 from app.api.video_records import video_router
+from app.memory.client import memory_service_context
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    async with get_agent() as agent:
-        application.state.agent = agent
-        yield
-    application.state.agent = None
+    async with memory_service_context() as memory_service:
+        async with get_agent(memory_service=memory_service) as agent:
+            application.state.agent = agent
+            application.state.memory_service = memory_service
+            yield
+        application.state.agent = None
+        application.state.memory_service = None
 
 
 app = FastAPI(

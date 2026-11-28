@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
@@ -48,24 +49,31 @@ def _tool_call(name: str, args: dict, call_id: str) -> AIMessage:
     )
 
 
-def _video_tools(events: list[tuple]):
+def _video_tools(
+    events: list[tuple],
+    *,
+    video_result: dict | None = None,
+    opened: bool = True,
+):
+    query_result = VIDEO if video_result is None else video_result
+
     @tool
     async def find_title_video(name: str) -> dict:
         """按标题查询视频记录。"""
         events.append(("find_title_video", name))
-        return VIDEO
+        return query_result
 
     @tool
     async def find_latest_video() -> dict:
         """查询最近观看的视频。"""
         events.append(("find_latest_video",))
-        return VIDEO
+        return query_result
 
     @tool
     def open_video(url: str, progress_seconds: int = 0) -> dict:
         """在测试中记录打开请求，不启动浏览器。"""
         events.append(("open_video", url, progress_seconds))
-        return {"opened": True, "url": url, "progress_seconds": progress_seconds}
+        return {"opened": opened, "url": url, "progress_seconds": progress_seconds}
 
     @tool
     def knowledge_search(query: str) -> list:
@@ -76,12 +84,23 @@ def _video_tools(events: list[tuple]):
     return [find_title_video, find_latest_video, open_video, knowledge_search]
 
 
-def _agent(responses: list[BaseMessage], events: list[tuple], *, budget=32_000):
+def _agent(
+    responses: list[BaseMessage],
+    events: list[tuple],
+    *,
+    budget=32_000,
+    video_result: dict | None = None,
+    opened: bool = True,
+):
     fake_model = RecordingFakeModel(responses=responses)
     agent = build_agent(
         InMemorySaver(),
         chat_model=fake_model,
-        business_tools=_video_tools(events),
+        business_tools=_video_tools(
+            events,
+            video_result=video_result,
+            opened=opened,
+        ),
         input_token_budget=budget,
     )
     return agent, fake_model
@@ -130,6 +149,60 @@ def test_continue_video_opens_exact_query_result():
     assert events[-1] == ("open_video", VIDEO["url"], VIDEO["progress_seconds"])
 
 
+def test_missing_video_does_not_open_video():
+    events: list[tuple] = []
+    agent, _ = _agent([
+        _tool_call("load_skill", {"skill_id": "video_watch"}, "skill-1"),
+        _tool_call("find_latest_video", {}, "query-1"),
+        AIMessage(content="没有找到观看记录。"),
+    ], events, video_result={
+        "found": False,
+        "message": "当前没有任何观看记录。",
+    })
+
+    result = asyncio.run(agent.ainvoke(
+        {"messages": [HumanMessage(content="继续播放上次的视频")]},
+        config={"configurable": {"thread_id": "eval-no-video"}},
+    ))
+
+    assert [event[0] for event in events] == ["find_latest_video"]
+    assert not _call("open_video", events)
+    assert "没有找到" in result["messages"][-1].content
+
+
+def test_open_failure_result_is_passed_back_to_model():
+    events: list[tuple] = []
+    agent, fake_model = _agent([
+        _tool_call("load_skill", {"skill_id": "video_watch"}, "skill-1"),
+        _tool_call("find_latest_video", {}, "query-1"),
+        _tool_call(
+            "open_video",
+            {"url": VIDEO["url"], "progress_seconds": VIDEO["progress_seconds"]},
+            "open-1",
+        ),
+        AIMessage(content="系统没有确认浏览器已成功打开。"),
+    ], events, opened=False)
+
+    result = asyncio.run(agent.ainvoke(
+        {"messages": [HumanMessage(content="继续播放上次的视频")]},
+        config={"configurable": {"thread_id": "eval-open-failure"}},
+    ))
+
+    assert [event[0] for event in events] == ["find_latest_video", "open_video"]
+    assert events[-1] == ("open_video", VIDEO["url"], VIDEO["progress_seconds"])
+    open_result = next(
+        message for message in result["messages"]
+        if isinstance(message, ToolMessage) and message.name == "open_video"
+    )
+    assert json.loads(open_result.content)["opened"] is False
+    assert any(
+        isinstance(message, ToolMessage) and message.name == "open_video"
+        and json.loads(message.content)["opened"] is False
+        for call_messages in fake_model.observed_messages
+        for message in call_messages
+    )
+
+
 def test_trimmed_history_keeps_current_video_tool_flow():
     events: list[tuple] = []
     agent, fake_model = _agent([
@@ -165,4 +238,21 @@ def test_trimmed_history_keeps_current_video_tool_flow():
         isinstance(message, ToolMessage) and message.name == "find_latest_video"
         for call_messages in fake_model.observed_messages
         for message in call_messages
+    )
+
+
+def test_runtime_memory_context_is_added_to_each_model_request():
+    events: list[tuple] = []
+    agent, fake_model = _agent([AIMessage(content="记得你的偏好。")], events)
+
+    asyncio.run(agent.ainvoke(
+        {"messages": [HumanMessage(content="我喜欢中文回复")]},
+        config={"configurable": {"thread_id": "eval-memory-context"}},
+        context={"memory_context": "用户偏好中文回答"},
+    ))
+
+    assert fake_model.observed_messages
+    assert any(
+        "用户偏好中文回答" in str(message.content)
+        for message in fake_model.observed_messages[0]
     )

@@ -23,6 +23,7 @@ async def send_chat_message(
     request: Request,
 ) -> ChatResponse:
     agent = getattr(request.app.state, "agent", None)
+    memory_service = getattr(request.app.state, "memory_service", None)
     if agent is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -30,7 +31,7 @@ async def send_chat_message(
         )
 
     try:
-        conversation_id, reply = await ChatService(agent).send_message(
+        conversation_id, reply = await ChatService(agent, memory_service).send_message(
             conversation_id=payload.conversation_id,
             message=payload.message,
         )
