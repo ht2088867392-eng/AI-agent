@@ -1,15 +1,19 @@
+import logging
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
 from app.agent.agent import get_agent, memory_store, config
 import asyncio
 from app.db.main import async_engine
 import traceback
-from app.memory.service import MemoryService
-from app.memory.extractor import extract_memories
 
 config = config
 
 
 async def run(agent, store) -> None:
-    print("个人视频助手已启动。")
+    print("AI助手已启动。")
     print("输入 exit 或 quit 退出。")
     # memory_service = MemoryService(store)
     while True:

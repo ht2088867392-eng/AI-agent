@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from langgraph.store.postgres import AsyncPostgresStore
 from app.config import Config
 from app.tools.skill_tools import build_load_skill_tool
-
+from app.agent.context import build_context_middleware
 
 load_dotenv()
 
@@ -37,19 +37,29 @@ BASE_PROMPT = """你是一个个人 AI 助手。
 """
 
 
-def build_agent(checkpointer):
-    skills = load_skills(available_tools={tool.name for tool in tools})     # 加载技能文件
+def build_agent(
+    checkpointer,
+    *,
+    chat_model=None,
+    business_tools=None,
+    input_token_budget=None,
+):
+    agent_model = model if chat_model is None else chat_model
+    agent_tools = list(tools if business_tools is None else business_tools)
+    skills = load_skills(available_tools={tool.name for tool in agent_tools})
     catalog = render_skill_catalog(skills)                                  # 加载技能目录文本说明
-    prompt = (
-        BASE_PROMPT
-        + "\n技能目录（需要时调用 load_skill 获取完整说明）：\n"
-        + (catalog or "（暂无可用技能）")
-    )
+    middleware_options = {
+        "base_prompt": BASE_PROMPT,
+        "skill_catalog": catalog,
+    }
+    if input_token_budget is not None:
+        middleware_options["input_token_budget"] = input_token_budget
+    context_middleware = build_context_middleware(**middleware_options)
 
     return create_agent(
-        model=model,
-        tools=[*tools, build_load_skill_tool(skills)],
-        system_prompt=prompt,
+        model=agent_model,
+        tools=[*agent_tools, build_load_skill_tool(skills)],
+        middleware=[context_middleware],
         checkpointer=checkpointer,
     )
 

@@ -6,7 +6,12 @@ from app.agent.skill_loader import SkillLoadError, load_skills, render_skill_cat
 from app.tools.skill_tools import build_load_skill_tool
 
 
-TOOLS = {"find_title_video", "find_latest_video", "open_video"}
+TOOLS = {
+    "find_title_video",
+    "find_latest_video",
+    "open_video",
+    "knowledge_search",
+}
 
 
 def test_catalog_contains_only_skill_summaries():
