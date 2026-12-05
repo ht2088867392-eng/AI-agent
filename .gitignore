@@ -15,6 +15,7 @@ wheels/
 .venv
 node_modules/
 frontend/.npm-cache/
+frontend/.test-build/
 .env
 .env.*
 !.env.example

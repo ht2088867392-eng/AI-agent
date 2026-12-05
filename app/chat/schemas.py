@@ -1,3 +1,4 @@
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
@@ -24,3 +25,16 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     conversation_id: UUID
     reply: str
+
+
+class ChatStreamEvent(BaseModel):
+    """Public execution status; never carries model prompts or tool arguments."""
+
+    type: Literal["start", "progress", "reply", "done", "error"]
+    request_id: UUID
+    conversation_id: UUID
+    step_id: str | None = None
+    label: str | None = None
+    status: Literal["running", "completed", "failed", "skipped"] | None = None
+    reply: str | None = None
+    message: str | None = None

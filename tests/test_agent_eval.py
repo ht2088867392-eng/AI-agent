@@ -256,3 +256,39 @@ def test_runtime_memory_context_is_added_to_each_model_request():
         "用户偏好中文回答" in str(message.content)
         for message in fake_model.observed_messages[0]
     )
+
+
+def test_streaming_progress_uses_real_agent_tool_events_and_checkpoint():
+    from uuid import uuid4
+
+    from app.chat.service import ChatService
+
+    calls = []
+    agent, _ = _agent([
+        _tool_call("load_skill", {"skill_id": "video_watch"}, "skill-stream-1"),
+        _tool_call("find_latest_video", {}, "query-stream-1"),
+        AIMessage(content="最近视频看到 02:05。"),
+        _tool_call("find_latest_video", {}, "query-stream-2"),
+        AIMessage(content="仍然是 Python 入门，02:05。"),
+    ], calls)
+    conversation_id = uuid4()
+
+    async def run():
+        service = ChatService(agent)
+        first = [event async for event in service.stream_message(
+            conversation_id=conversation_id, message="上次视频看到哪里？",
+        )]
+        second = [event async for event in service.stream_message(
+            conversation_id=conversation_id, message="再查一下",
+        )]
+        state = await agent.aget_state({"configurable": {"thread_id": str(conversation_id)}})
+        return first, second, state
+
+    first, second, state = asyncio.run(run())
+    assert [event.type for event in first][-2:] == ["reply", "done"]
+    assert next(event.reply for event in first if event.type == "reply") == "最近视频看到 02:05。"
+    assert next(event.reply for event in second if event.type == "reply") == "仍然是 Python 入门，02:05。"
+    assert [event[0] for event in calls] == ["find_latest_video", "find_latest_video"]
+    assert any(event.label == "读取技能说明" and event.status == "completed" for event in first)
+    assert any(event.label == "查询最近观看记录" and event.status == "running" for event in first)
+    assert sum(message.type == "human" for message in state.values["messages"]) == 2

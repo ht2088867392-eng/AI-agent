@@ -10,7 +10,7 @@ DEEPSEEK_URL = Config.halion_DEEPSEEK_URL
 
 
 def get_lc_model_client(api_key=DEEPSEEK_API_KEY, base_url=DEEPSEEK_URL
-                        , model=DEEPSEEK_CHAT_MODEL, verbose=True, temperature=0.7):
+                        , model=DEEPSEEK_CHAT_MODEL, verbose=False, temperature=0.7):
     """
     获取语言模型客户端的函数
 
@@ -31,7 +31,7 @@ def get_lc_model_client(api_key=DEEPSEEK_API_KEY, base_url=DEEPSEEK_URL
     return ChatOpenAI(api_key=api_key, base_url=base_url, model=model, temperature=temperature, )  # 返回ChatOpenAI客户端实例
 
 
-def get_ds_model_client(model=DEEPSEEK_CHAT_MODEL, temperature=0.7, verbose=False):
+def get_ds_model_client(model=DEEPSEEK_CHAT_MODEL, temperature=0.7, verbose=True):
     """
     过LangChain获得DeepSeek大模型的客户端
     可以通过传入model，temperature 两个参数来覆盖默认值

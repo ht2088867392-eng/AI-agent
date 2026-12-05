@@ -110,6 +110,38 @@ class MemoryService:
         await self._require_owned(memory_id)
         return await self.client.update(memory_id, text=content)
 
+    async def browse(self, *, limit: int = 20, offset: int = 0, query: str = "") -> dict[str, Any]:
+        """Page management results independently of the context injection budget.
+
+        Mem0 OSS 2.2 exposes top_k rather than offset. Fetch a growing prefix
+        including one look-ahead item, then slice; never truncate browsing at 100.
+        """
+        if limit < 1 or limit > 100 or offset < 0:
+            raise ValueError("无效的分页参数")
+        size = offset + limit + 1
+        if query.strip():
+            response = await self.client.search(query.strip(), top_k=size,
+                threshold=self.search_threshold, filters={"user_id": self.user_id})
+        else:
+            response = await self.client.get_all(filters={"user_id": self.user_id}, top_k=size)
+        records = [self._normalize(item) for item in response.get("results", []) if self._memory_text(item)]
+        return {"items": records[offset:offset + limit], "has_more": len(records) > offset + limit}
+
+    async def get_memory(self, memory_id: str) -> dict[str, Any]:
+        return self._normalize(await self._require_owned(memory_id))
+
+    async def create_memory(self, content: str) -> dict[str, Any]:
+        response = await self.remember(content)
+        results = response.get("results", [])
+        created = next((item for item in results if item.get("id") and item.get("event") == "ADD"), None)
+        if created is None:
+            raise RuntimeError("Mem0 did not confirm memory creation")
+        return await self.get_memory(created["id"])
+
+    async def edit_memory(self, memory_id: str, content: str) -> dict[str, Any]:
+        await self.update(memory_id, content)
+        return await self.get_memory(memory_id)
+
     async def delete(self, memory_id: str) -> dict[str, Any]:
         await self._require_owned(memory_id)
         return await self.client.delete(memory_id)

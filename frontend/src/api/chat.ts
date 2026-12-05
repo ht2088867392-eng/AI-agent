@@ -1,4 +1,5 @@
-import type { ChatResponse } from "../types/chat";
+import type { ChatResponse, ChatStreamEvent } from "../types/chat";
+import { ChatStreamError, readChatStream } from "./chatStream";
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -72,9 +73,57 @@ export async function checkApiHealth(): Promise<boolean> {
     const response = await fetch(`${apiBaseUrl}/health`, {
       method: "GET",
       cache: "no-store",
+      signal: AbortSignal.timeout(5000),
     });
-    return response.ok;
+    if (!response.ok) return false;
+    const body = await response.json();
+    return body.agent_ready === true;
   } catch {
     return false;
+  }
+}
+
+export async function deleteChat(conversationId: string): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}/api/v1/chat/conversations/${encodeURIComponent(conversationId)}`, { method: "DELETE" });
+  } catch { throw new ChatApiError("无法连接服务，对话尚未删除。", 0); }
+  if (!response.ok) throw new ChatApiError("服务端未能删除会话，请稍后重试。", response.status);
+}
+
+
+export async function streamChatMessage(
+  conversationId: string | null,
+  message: string,
+  onEvent: (event: ChatStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(`${apiBaseUrl}/api/v1/chat/messages/stream`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+      body: JSON.stringify({ conversation_id: conversationId, message }),
+      signal,
+    });
+  } catch {
+    throw new ChatApiError("无法连接到聊天服务，请确认后端已经启动。", 0);
+  }
+  if (!response.ok) {
+    const body = await parseResponse(response);
+    const detail = typeof body === "object" && body !== null && "detail" in body
+      ? String(body.detail) : "聊天请求失败，请稍后重试。";
+    throw new ChatApiError(detail, response.status);
+  }
+  if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) {
+    throw new ChatApiError("聊天服务未返回有效的进度流。", 502);
+  }
+  try {
+    await readChatStream(response.body, onEvent);
+  } catch (error) {
+    if (error instanceof ChatStreamError) {
+      throw new ChatApiError(error.message, error.kind === "network" ? 0 : 502);
+    }
+    throw error;
   }
 }
