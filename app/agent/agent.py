@@ -1,5 +1,7 @@
 from langchain.chat_models import init_chat_model
 from langchain.agents import create_agent
+
+from app.MCP.client import get_mcp_tools
 from app.agent.skill_loader import load_skills, render_skill_catalog
 from dotenv import load_dotenv
 
@@ -25,7 +27,8 @@ tools = [
     find_title_video,
     find_latest_video,
     open_video,
-    knowledge_search
+    knowledge_search,
+
 ]
 
 # 通用行为规则；技能目录会在 build_agent 中追加到模型系统消息。
@@ -38,12 +41,13 @@ BASE_PROMPT = """你是一个个人 AI 助手。
 
 
 def build_agent(
-    checkpointer,
-    *,
-    chat_model=None,
-    business_tools=None,
-    input_token_budget=None,
-    memory_service=None,
+        checkpointer,
+        *,
+        chat_model=None,
+        business_tools=None,
+        input_token_budget=None,
+        mcp_tools=None,
+        memory_service=None,
 ):
     """构建带持久化会话状态的 Agent。
 
@@ -58,7 +62,8 @@ def build_agent(
     agent_model = model if chat_model is None else chat_model
     agent_tools = list(tools if business_tools is None else business_tools)
     memory_tools = build_memory_tools(memory_service) if memory_service is not None else []
-    registered_tools = [*agent_tools, *memory_tools]
+    mcp_tools = list(mcp_tools or [])
+    registered_tools = [*agent_tools, *memory_tools, *mcp_tools]
 
     # 加载技能并检查技能声明的工具是否包含在当前 Agent 的工具集中。
     skills = load_skills(available_tools={tool.name for tool in registered_tools})
@@ -114,9 +119,9 @@ async def get_agent(*, memory_service=None):
     ) as checkpointer:
         # 确保处理聊天请求前，LangGraph 所需的检查点数据表已经存在。
         await checkpointer.setup()
-
-        # Agent 使用同一个 checkpointer；退出上下文时自动关闭数据库连接。
-        yield build_agent(checkpointer, memory_service=memory_service)
+        async with get_mcp_tools() as mcp_tools:
+            # Agent 使用同一个 checkpointer；退出上下文时自动关闭数据库连接。
+            yield build_agent(checkpointer, memory_service=memory_service, mcp_tools=mcp_tools, )
 
 
 # 命令行入口使用的会话配置；相同 thread_id 会继续同一段 checkpoint 会话。
@@ -126,4 +131,3 @@ config = {
         "thread_id": "chat_006"
     }
 }
-

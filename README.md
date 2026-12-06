@@ -35,17 +35,27 @@
 
 ```mermaid
 flowchart LR
-    Browser[React 网页] -->|HTTP / SSE| API[FastAPI 路由]
-    API --> Chat[ChatService]
-    Chat --> Agent[LangGraph Agent]
-    Agent --> Model[DeepSeek 模型]
+    Browser[React 网页] -->|HTTP / SSE| API[FastAPI]
+    API --> ChatAPI[聊天 API]
+    ChatAPI --> Chat[ChatService]
+    Chat -->|检索相关记忆| Memory[MemoryService / Mem0]
+    Memory -->|记忆上下文| Chat
+    Chat -->|调用 / 流式事件| Agent[LangGraph Agent]
+    Agent --> Model[DeepSeek 聊天模型]
     Agent --> Tools[业务工具 / Skills]
-    Chat --> Memory[MemoryService / Mem0]
-    Memory --> Vector[(本地 Chroma 与记忆数据)]
-    Agent --> Checkpoint[(LangGraph Checkpointer / DB_URI)]
+    Agent <--> Checkpoint[(LangGraph Checkpointer<br/>DB_URI)]
+    Chat -->|回复后自动提取| Memory
+
+    Browser -->|记忆管理请求| MemoryAPI[记忆管理 API]
+    MemoryAPI --> Memory
+    Memory --> Vector[(本地 Chroma)]
+    Memory --> Embedder[Ollama 嵌入模型]
+    Memory --> Extractor[DeepSeek 记忆处理模型]
+
     Extension[浏览器扩展] -->|播放进度 + Token| API
-    API --> Video[VideoService]
-    Video --> SQL[(关系型数据库 / DATABASE_URL)]
+    API --> VideoAPI[视频记录 API]
+    VideoAPI --> Video[VideoService]
+    Video --> SQL[(关系型数据库<br/>DATABASE_URL)]
 ```
 
 主要数据职责如下：
