@@ -105,5 +105,5 @@ f1 = calc_f1(result)
 df = result.to_pandas()
 print(df)
 print(f"F1分数：{f1}")
-output_path = Path(__file__).resolve().parent / "ragas_reval.csv"
+output_path = Path(__file__).resolve().parent / "ragas_reval_new.csv"
 df.to_csv(output_path, index=True)

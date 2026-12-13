@@ -7,6 +7,9 @@ from app.config import Config
 DEEPSEEK_CHAT_MODEL = "deepseek-v4.1-flash-1017"
 DEEPSEEK_API_KEY = Config.halion_DEEPSEEK_API_KEY
 DEEPSEEK_URL = Config.halion_DEEPSEEK_URL
+GPT_CHAT_MODEL = "gpt-6.2-sol"
+GPT_API_KEY = Config.xcmapi_GPT_API_KEY
+GPT_URL = Config.xcmapi_GPT_URL
 
 
 def get_lc_model_client(api_key=DEEPSEEK_API_KEY, base_url=DEEPSEEK_URL
@@ -40,6 +43,17 @@ def get_ds_model_client(model=DEEPSEEK_CHAT_MODEL, temperature=0.7, verbose=True
     """
     return get_lc_model_client(api_key=DEEPSEEK_API_KEY, base_url=DEEPSEEK_URL
                                , model=model, temperature=temperature, verbose=verbose)
+
+
+def get_gpt_model_client(model=GPT_CHAT_MODEL, temperature=0.7, verbose=False):
+    """创建 GPT 聊天模型客户端，可选覆盖模型名和温度。"""
+    return get_lc_model_client(
+        api_key=GPT_API_KEY,
+        base_url=GPT_URL,
+        model=model,
+        temperature=temperature,
+        verbose=verbose,
+    )
 
 
 def get_ollama_embedding(model="bge-m3"):
