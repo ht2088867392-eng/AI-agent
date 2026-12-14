@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     SILICONFLOW_API_KEY: str
     halion_DEEPSEEK_API_KEY: str
     halion_DEEPSEEK_URL:str
+    xcmapi_GPT_API_KEY: str
+    xcmapi_GPT_URL: str
     MEMORY_ENABLED: bool = True
     MEMORY_USER_ID: str = Field(default="local-user", pattern=r"^\S+$")
     MEMORY_DATA_DIR: Path = BASE_DIR / "app" / "memory" / "data"
