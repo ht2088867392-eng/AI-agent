@@ -93,22 +93,22 @@ RAG_SYSTEM_PROMPT = (
     "检索资料：\n{context}"
 )
 
-# 每次实验前更新本配置。切块参数须与当前持久化 Chroma 索引一致。
+# 配置写入 run_config.json。切块参数须与已建索引一致。
 RUN_CONFIG = {
-    "top_k": 6,
-    "chunking_strategy": "markdown_structure",
-    "chunk_max_chars": 256,
-    "chunk_overlap_chars": 20,
-    "chunk_min_chars": 20,
-    "chunk_split_level": 6,
-    "index_version": "md17-sha256-f939b6dc981d",
-    "embedding_model": "bge-m3",
-    "generation_model": DEEPSEEK_CHAT_MODEL,
-    "generation_temperature": 0.7,
-    "evaluation_model": GPT_CHAT_MODEL,
-    "evaluation_reasoning_effort": "low",
-    "prompt_version": "rag-grounded-answer-v1",
-    "ragas_version": package_version("ragas"),
+    "top_k": 6,  # 检索块数
+    "chunking_strategy": "markdown_structure",  # 切块策略
+    "chunk_max_chars": 256,  # 块长度上限
+    "chunk_overlap_chars": 20,  # 块重叠长度
+    "chunk_min_chars": 20,  # 短块合并阈值
+    "chunk_split_level": 6,  # 标题切分级别
+    "index_version": "md17-sha256-f939b6dc981d",  # 索引指纹
+    "embedding_model": "bge-m3",  # 嵌入模型
+    "generation_model": DEEPSEEK_CHAT_MODEL,  # 生成模型
+    "generation_temperature": 0.7,  # 生成温度
+    "evaluation_model": GPT_CHAT_MODEL,  # 评估模型
+    "evaluation_reasoning_effort": "low",  # 评估推理强度
+    "prompt_version": "rag-grounded-answer-v1",  # 提示词版本
+    "ragas_version": package_version("ragas"),  # Ragas 版本
 }
 
 # 约束答案的证据来源、资料中指令的处理方式和信息不足时的回复方式。
@@ -267,7 +267,10 @@ if __name__ == "__main__":
     run_directory = Path(__file__).resolve().parent / "experiments" / run_name
     run_directory.mkdir(parents=True, exist_ok=False)
 
-    run_config = {**RUN_CONFIG, "run_id": run_id}
+    run_config = {
+        "config": {**RUN_CONFIG, "run_id": run_id},
+        "metrics_summary": {},
+    }
     config_path = run_directory / "run_config.json"
     config_path.write_text(
         json.dumps(run_config, ensure_ascii=False, indent=2) + "\n",
@@ -289,32 +292,44 @@ if __name__ == "__main__":
     print(f"\n测试题数：{len(dataset)}")
     print(f"成功返回结果：{len(results)}")
 
+    metrics = {
+        "faithfulness": "忠实度",
+        "answer_relevancy": "答案相关性",
+        "context_recall": "上下文召回率",
+        "context_precision": "上下文精度",
+        "context_f1": "逐题上下文 F1",
+    }
+    metrics_summary = {}
+    for key, label in metrics.items():
+        # 排除缺失值和非有限值，只对有效评分求均值。
+        values = [
+            value
+            for value in results[key]
+            if value is not None and math.isfinite(value)
+        ] if key in results.columns else []
+
+        average = sum(values) / len(values) if values else None
+        metrics_summary[key] = {
+            "mean": average,
+            "valid_count": len(values),
+        }
+
+    run_config["metrics_summary"] = metrics_summary
+    config_path.write_text(
+        json.dumps(run_config, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
     if results.empty:
         print("没有可汇总的评测结果，请检查前面的错误信息。")
     else:
-        # 指标英文字段到中文展示名的映射，键与 run_ragas 返回值一致。
-        metrics = {
-            "faithfulness": "忠实度",
-            "answer_relevancy": "答案相关性",
-            "context_recall": "上下文召回率",
-            "context_precision": "上下文精度",
-            "context_f1": "逐题上下文 F1",
-        }
-
         print("\n最终评测指标：")
         for key, label in metrics.items():
-            # 过滤 None/NaN/Inf 等无效评分后再求平均，避免拉偏结果。
-            values = [
-                value
-                for value in results[key]
-                if value is not None and math.isfinite(value)
-            ]
-
-            if values:
-                average = sum(values) / len(values)
+            summary = metrics_summary[key]
+            if summary["mean"] is not None:
                 print(
-                    f"{label}平均值：{average:.4f}"
-                    f"（有效题数：{len(values)}/{len(dataset)}）"
+                    f"{label}平均值：{summary['mean']:.4f}"
+                    f"（有效题数：{summary['valid_count']}/{len(dataset)}）"
                 )
             else:
                 print(f"{label}：无有效评分")

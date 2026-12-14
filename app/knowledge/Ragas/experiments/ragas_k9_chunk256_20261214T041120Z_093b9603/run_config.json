@@ -1,0 +1,41 @@
+{
+  "config": {
+    "top_k": 9,
+    "chunking_strategy": "markdown_structure",
+    "chunk_max_chars": 256,
+    "chunk_overlap_chars": 20,
+    "chunk_min_chars": 20,
+    "chunk_split_level": 6,
+    "index_version": "md17-sha256-f939b6dc981d",
+    "embedding_model": "bge-m3",
+    "generation_model": "deepseek-v4.1-flash-1017",
+    "generation_temperature": 0.7,
+    "evaluation_model": "gpt-6.2-sol",
+    "evaluation_reasoning_effort": "low",
+    "prompt_version": "rag-grounded-answer-v1",
+    "ragas_version": "0.4.4",
+    "run_id": "20261214T041120Z_093b9603"
+  },
+  "metrics_summary": {
+    "faithfulness": {
+      "mean": 0.9857142857142858,
+      "valid_count": 10
+    },
+    "answer_relevancy": {
+      "mean": 0.8654070616321438,
+      "valid_count": 10
+    },
+    "context_recall": {
+      "mean": 1.0,
+      "valid_count": 10
+    },
+    "context_precision": {
+      "mean": 0.7603670634528897,
+      "valid_count": 10
+    },
+    "context_f1": {
+      "mean": 0.8461872001534742,
+      "valid_count": 10
+    }
+  }
+}
