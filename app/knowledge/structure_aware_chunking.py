@@ -103,7 +103,7 @@ def _make_chunk(header_lines: List[str], body: str) -> Dict:
 def structure_chunk(
         md_text: str,
         split_level: Optional[int] = None,
-        max_len: int = 256,
+        max_len: int = 512,
         min_len: int = 20,
         preserve_parent_text: bool = True,
 ) -> List[Dict]:

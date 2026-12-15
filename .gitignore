@@ -37,10 +37,7 @@ Thumbs.db
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
-/docs/*
-!/docs/models/
-/docs/models/*
-!/docs/models/knowledge.md
+
 
 /scripts/
-/app/knowledge/pdf_parser_chunking/
+/app/knowledge/pdf_parser_chunking/processed/

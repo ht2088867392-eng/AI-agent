@@ -95,13 +95,13 @@ RAG_SYSTEM_PROMPT = (
 
 # 配置写入 run_config.json。切块参数须与已建索引一致。
 RUN_CONFIG = {
-    "top_k": 6,  # 检索块数
+    "top_k": 9,  # 检索块数
     "chunking_strategy": "markdown_structure",  # 切块策略
-    "chunk_max_chars": 256,  # 块长度上限
+    "chunk_max_chars": 512,  # 块长度上限
     "chunk_overlap_chars": 20,  # 块重叠长度
     "chunk_min_chars": 20,  # 短块合并阈值
     "chunk_split_level": 6,  # 标题切分级别
-    "index_version": "md17-sha256-f939b6dc981d",  # 索引指纹
+    "index_version": "md17-chunk512-chroma-7510eba8-17be-4384-ae46-075c89174a4",  # 索引指纹
     "embedding_model": "bge-m3",  # 嵌入模型
     "generation_model": DEEPSEEK_CHAT_MODEL,  # 生成模型
     "generation_temperature": 0.7,  # 生成温度

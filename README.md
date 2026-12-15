@@ -105,9 +105,8 @@ flowchart LR
 │  └─ tests/                  # 前端测试
 ├─ app/browser-extension/     # 浏览器扩展：采集并上报视频观看进度
 ├─ tests/                     # 后端测试
-├─ docs/                      # 架构、技能、视频等补充文档
+├─ docs/                      # 架构、技能、视频、知识库等补充文档
 ├─ migrations/                # 视频与知识库数据表的 Alembic 迁移
-├─ KNOWLEDGE_MANAGEMENT.md     # 知识库本次实施与验收记录
 ├─ start_web.py               # 前端构建后启动后端的一键入口
 ├─ pyproject.toml             # Python 项目及依赖定义
 └─ frontend/package.json      # 前端依赖与 npm 脚本
@@ -323,7 +322,7 @@ npm run dev
 .\.venv\Scripts\python.exe -m alembic check
 ```
 
-真实 Ollama 与 MinerU 联调记录见实施文档。其中记录的测试数量与结果对应当次验收，后续以实际执行结果为准。[知识库实施与验收记录](KNOWLEDGE_MANAGEMENT.md)
+如需验证 Ollama 与 MinerU 集成，请在当前环境按实际配置重新运行相关联调；历史测试结果仅代表当次环境。
 
 运行前端测试与生产构建：
 
@@ -374,11 +373,11 @@ npm run build
 
 ## 相关文档
 
+- [文档索引](docs/README.md)
 - [架构说明](docs/architecture.md)
 - [代码审阅记录](docs/review-notes.md)
 - [技能规格](docs/skill-specification.md)
 - [技能加载说明](docs/models/skill-loading.md)
 - [视频模块说明](docs/models/video.md)
 - [知识库模块说明](docs/models/knowledge.md)
-- [知识库实施与验收记录](KNOWLEDGE_MANAGEMENT.md)
 - [变更记录](CHANGELOG.md)
