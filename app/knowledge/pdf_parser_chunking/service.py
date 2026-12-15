@@ -20,9 +20,9 @@ class MinerURAGSystem:
     """
     整体流程：PDF文件 → MinerU解析 → json结构化内容 → 自定义文本/表格切块 → DashScope向量化 → Chroma持久化存储 → 向量检索
     """
-    def process_documents(self, input_path):
+    def process_documents(self, input_path, output_dir=None):
 
-        output_dir = str(Path(__file__).parent / "processed")
+        output_dir = str(output_dir or Path(__file__).parent / "processed")
         if not os.path.exists(output_dir):
             os.makedirs(output_dir)
 
@@ -162,11 +162,11 @@ class MinerURAGSystem:
                     )
                 )
 
-            return documents
+        return documents
 
 
 # 获取Document对象列表，用于向量化
-def get_documents(my_path):
+def get_documents(my_path, output_dir=None):
     """
         获取Document对象列表，用于向量化
     Args:
@@ -175,6 +175,6 @@ def get_documents(my_path):
         Document对象列表
 
     """
-    processed_files = MinerURAGSystem().process_documents(input_path=my_path)
+    processed_files = MinerURAGSystem().process_documents(input_path=my_path, output_dir=output_dir)
     documents = MinerURAGSystem().chunk_and_embed(processed_files)
     return documents

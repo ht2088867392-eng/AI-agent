@@ -1,6 +1,6 @@
 # AI Agent
 
-一个基于 FastAPI、LangGraph 与 React 的本地 AI 助手项目，提供网页聊天、对话进度反馈和长期记忆管理；项目还包含视频记录、知识库等后端模块。
+一个基于 FastAPI、LangGraph 与 React 的本地 AI 助手项目，提供网页聊天、回复进度、长期记忆管理、知识库文档管理和视频观看记录。知识库支持从网页导入单篇文档、多个文件或文件夹，并在对话中检索已入库的资料。
 
 > 本 README 描述项目当前提供的启动方式与功能。配置项以根目录 `.env.example` 和代码中的设置为准；不要把真实密钥提交到版本库。
 
@@ -14,6 +14,7 @@
 - [启动项目](#启动项目)
 - [网页功能说明](#网页功能说明)
 - [长期记忆](#长期记忆)
+- [知识库管理](#知识库管理)
 - [API 与流式响应](#api-与流式响应)
 - [测试与构建](#测试与构建)
 - [数据与隐私](#数据与隐私)
@@ -25,13 +26,15 @@
 - 基于 LangGraph 的 Agent 对话，支持对话状态检查点。
 - React + Vite 网页界面，支持多会话及 SSE 回复进度。
 - 基于 Mem0 OSS 的长期记忆：自动提取、检索及网页端增删改查。
+- 知识库文档管理，支持 MD、TXT、PDF、DOCX 导入，提供任务进度、失败重试、文档详情、分块预览、单篇与批量删除。
+- 通过 Chroma 和 Ollama `bge-m3` 检索知识库，按文档编号管理分块，支持历史 Markdown 数据来源核实与登记。
 - FastAPI 后端，并提供视频记录等 API 模块。
 - 后端测试、前端测试与前端生产构建。
 
 
 ## 项目架构
 
-项目采用前后端分离的开发结构：React/Vite 负责网页交互，FastAPI 暴露 HTTP API，LangGraph/LangChain 负责 Agent 编排及对话状态管理。长期记忆由 Mem0 服务封装，向量与记忆历史保存在本地数据目录；视频记录通过 SQLModel/SQLAlchemy 访问关系型数据库。
+项目采用前后端分离的开发结构。React/Vite 负责网页交互，FastAPI 暴露 HTTP API，LangGraph/LangChain 负责 Agent 编排及对话状态管理。Mem0 管理长期记忆。知识库由后台任务解析上传文件、调用 Ollama 生成向量并写入 Chroma，关系数据库保存文档与任务状态。视频记录也通过 SQLModel/SQLAlchemy 持久化。
 
 ```mermaid
 flowchart LR
@@ -52,6 +55,16 @@ flowchart LR
     Memory --> Embedder[Ollama 嵌入模型]
     Memory --> Extractor[DeepSeek 记忆处理模型]
 
+    Browser -->|上传、浏览、删除| KnowledgeAPI[知识库管理 API]
+    KnowledgeAPI --> Manager[KnowledgeManager]
+    Manager --> Parser[文档解析与分块]
+    Parser --> Knowledge[KnowledgeService]
+    Manager --> Files[(托管原文件与解析产物)]
+    Manager --> SQL
+    Knowledge --> KnowledgeVector[(知识库 Chroma)]
+    Knowledge --> Embedder
+    Tools -->|knowledge_search| Knowledge
+
     Extension[浏览器扩展] -->|播放进度 + Token| API
     API --> VideoAPI[视频记录 API]
     VideoAPI --> Video[VideoService]
@@ -62,15 +75,17 @@ flowchart LR
 
 - **浏览器本地存储**：网页端对话列表、消息和草稿；不是服务器上的对话记录 API。
 - **`DB_URI`**：LangGraph checkpoint，用于恢复 Agent 会话状态；删除对话会删除相应 thread checkpoint。
-- **`DATABASE_URL`**：应用关系型数据连接，目前视频观看记录由该数据库持久化。
+- **`DATABASE_URL`** 保存视频观看记录、知识库文档、导入任务及任务明细。
 - **`MEMORY_DATA_DIR`**：Mem0 长期记忆相关本地数据；长期记忆独立于对话 checkpoint。
+- **`KNOWLEDGE_DATA_DIR`** 保存托管原文件、PDF 解析产物及历史来源审计备份，默认目录为 `app/knowledge/data/`。
+- **`app/knowledge/chroma_db/`** 保存知识库向量，使用 `knowledge` 集合。
 
 ## 代码目录说明
 
 ```text
 .
 ├─ app/
-│  ├─ main.py                 # 创建 FastAPI 应用、注册路由、管理 Agent/记忆生命周期并托管前端构建产物
+│  ├─ main.py                 # 注册路由、管理 Agent/记忆/知识库后台任务并托管前端
 │  ├─ server.py               # Uvicorn 启动入口；配置 Windows 兼容的 Selector 事件循环
 │  ├─ config.py               # 从根目录 .env 读取并校验运行配置
 │  ├─ agent/                  # Agent 构建、运行上下文、技能发现与加载
@@ -79,18 +94,20 @@ flowchart LR
 │  ├─ memory/                 # Mem0 客户端初始化、长期记忆策略及服务封装
 │  ├─ tools/                  # Agent 可调用的记忆、知识库、技能、视频和网页工具
 │  ├─ video/                  # 视频数据结构与观看记录业务逻辑
-│  ├─ knowledge/              # 知识检索及文档切分相关逻辑
+│  ├─ knowledge/              # 文档模型、导入任务、解析分块、向量检索及历史迁移
 │  └─ db/                     # SQLModel 数据模型与异步数据库会话
 ├─ frontend/
 │  ├─ src/App.tsx             # 网页主界面及页面状态编排
-│  ├─ src/api/                # 普通聊天、SSE 聊天及记忆管理 API 客户端
-│  ├─ src/components/         # 记忆管理面板、回复进度、图标等 UI 组件
+│  ├─ src/api/                # 聊天、记忆和知识库管理 API 客户端
+│  ├─ src/components/         # 知识库页面、记忆面板、回复进度及图标
 │  ├─ src/chatState.ts        # 聊天状态与消息处理逻辑
 │  ├─ src/conversations.ts    # 浏览器本地会话读写及旧版数据迁移
 │  └─ tests/                  # 前端测试
 ├─ app/browser-extension/     # 浏览器扩展：采集并上报视频观看进度
 ├─ tests/                     # 后端测试
 ├─ docs/                      # 架构、技能、视频等补充文档
+├─ migrations/                # 视频与知识库数据表的 Alembic 迁移
+├─ KNOWLEDGE_MANAGEMENT.md     # 知识库本次实施与验收记录
 ├─ start_web.py               # 前端构建后启动后端的一键入口
 ├─ pyproject.toml             # Python 项目及依赖定义
 └─ frontend/package.json      # 前端依赖与 npm 脚本
@@ -98,22 +115,24 @@ flowchart LR
 
 ### 后端请求处理流程
 
-1. `app/main.py` 创建 FastAPI 应用，并在生命周期启动时初始化长期记忆服务和 LangGraph Agent。
+1. `app/main.py` 创建 FastAPI 应用，在生命周期中恢复知识库未完成任务、启动后台消费者，并初始化长期记忆服务和 LangGraph Agent。
 2. `app/api/` 将 HTTP 请求路由到对应业务；聊天请求进入 `app/chat/`，视频上报进入 `app/video/`。
 3. `ChatService` 负责组织对话输入、调用 Agent，并在需要时触发长期记忆检索或自动提取；`app/chat/streaming.py` 将进度封装为 SSE 事件。
 4. Agent 在 `app/agent/` 装配模型、系统指令、技能与工具；业务工具实现集中在 `app/tools/`。
-5. 会话 checkpoint、关系型业务数据和长期记忆使用不同的存储路径，职责相互独立。
+5. 知识库管理请求进入 `KnowledgeManager`，解析及向量写入在后台执行。Agent 的 `knowledge_search` 工具复用同一个知识库向量服务。
+6. 会话 checkpoint、关系型业务数据、长期记忆和知识库文件各自持久化。
 
 ### 前端职责
 
-`frontend/src/App.tsx` 组合聊天区与记忆面板；`src/api/` 封装后端请求，`chatStream.ts` 消费聊天 SSE；`src/conversations.ts` 管理浏览器本地会话，`src/components/` 放置可复用界面组件。
+`frontend/src/App.tsx` 组合聊天区、记忆面板和知识库页面。`KnowledgePanel.tsx` 管理文件选择、文档列表、导入进度和删除交互，`src/api/knowledge.ts` 封装对应请求。聊天 SSE 由 `chatStream.ts` 消费，浏览器本地会话由 `src/conversations.ts` 管理。
 ## 系统要求
 
 - Windows（`start_web.py` 针对 Windows 的事件循环兼容方式配置）或其他可运行 Python/Node.js 的开发环境。
 - Python 3.11 或更高版本。
 - Node.js 与 npm（建议使用当前受支持的 LTS 版本）。
-- PostgreSQL，以及项目使用的模型服务凭据。
-- 若启用默认长期记忆：运行中的 Ollama 服务，并已下载配置的嵌入模型（默认 `bge-m3`）。
+- PostgreSQL 用于 LangGraph checkpoint，应用关系数据库按 `DATABASE_URL` 配置。现有迁移包含 MySQL 方言操作，本地知识库联调使用 MySQL。
+- 知识库入库、检索以及默认长期记忆需要运行中的 Ollama 服务和 `bge-m3` 嵌入模型。
+- PDF 导入需要可用的 MinerU 模型与推理环境，源码模块按需加载。
 
 ## 安装与配置
 
@@ -128,7 +147,7 @@ python -m pip install -U pip
 pip install -e .
 ```
 
-若使用仓库提供的锁文件和 `uv`，也可运行 `uv sync`。
+使用仓库锁文件安装依赖时运行 `uv sync --locked`。
 
 ### 2. 安装前端依赖
 
@@ -156,8 +175,22 @@ Copy-Item .env.example .env
 | `SILICONFLOW_API_KEY` | SiliconFlow 服务密钥 |
 | `halion_DEEPSEEK_API_KEY` | DeepSeek 服务密钥 |
 | `halion_DEEPSEEK_URL` | DeepSeek API 地址 |
+| `xcmapi_GPT_API_KEY` | 配置类要求的 GPT 服务密钥 |
+| `xcmapi_GPT_URL` | 配置类要求的 GPT 服务地址 |
+| `TAVILY_API_KEY` | Tavily 工具服务密钥 |
 
 长期记忆相关配置及默认值见[长期记忆](#长期记忆)。敏感配置仅保存在本地 `.env`，请勿粘贴到公开 issue 或提交到 Git。
+
+### 4. 迁移应用数据库
+
+配置数据库连接后，在项目根目录运行迁移，再启动应用。
+
+```powershell
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m alembic current
+```
+
+知识库迁移 `c8d214knowledge` 新增 `knowledge_documents`、`knowledge_import_jobs` 和 `knowledge_import_items` 三张表。`start_web.py` 负责构建和启动，数据库迁移需要在首次部署及更新迁移后执行。已有知识库向量可按模块说明核实来源并登记到文档列表。[历史数据登记说明](docs/models/knowledge.md#历史数据来源核实与登记)
 
 ## 启动项目
 
@@ -203,6 +236,7 @@ npm run dev
 - 删除对话会同时删除服务端对应的 LangGraph checkpoint，但不会删除长期记忆。
 - 回复期间可以切换或新建对话，已发送请求的结果仍会写回原会话；同一时间仅发送一个请求。
 - 记忆面板支持分页浏览、语义搜索、添加、编辑和删除。管理列表不受上下文注入条数限制。
+- 左侧“知识库”打开文档管理页，支持文件与文件夹导入、文档筛选、详情、分块预览、导入任务及删除。
 - 连接状态表示 Agent 已初始化且后端可访问，每 15 秒刷新；它不表示已探测模型供应商的可用性。
 - 记忆服务异常会在面板单独提示，不会清除现有浏览器会话列表。
 
@@ -228,6 +262,30 @@ npm run dev
 
 确认 Ollama 正在运行，且已拉取配置的模型。若记忆服务不可用，可先设置 `MEMORY_ENABLED=false` 排查聊天主流程；此时长期记忆功能不可用。
 
+## 知识库管理
+
+从左侧进入“知识库”，选择“导入文件”或“导入文件夹”，检查清单后开始导入。文件夹导入会保留每个文件的相对路径，子目录中的同名文件可按路径区分。文件选择器将选中的文件上传到后端，之后在后台执行解析、分块和向量化。
+
+| 格式 | 处理方式 |
+| --- | --- |
+| `.md` | 按标题结构切分，保留前言、父章节正文和标题上下文 |
+| `.txt` | UTF-8 优先，读取失败时尝试 GB18030，再进行文本分块 |
+| `.docx` | 提取段落与表格，按文本长度分块 |
+| `.pdf` | MinerU 解析，按文本和表格生成分块，解析产物按文档隔离 |
+
+上传进度表示文件传输情况。文档经历等待处理、解析和向量化后显示“可检索”，此时 Agent 可以通过 `knowledge_search` 获取内容。任务进行期间页面约每两秒刷新状态，失败文档可从原导入任务重试。
+
+相同文件内容通过 SHA-256 去重，同名但内容不同的文件创建独立文档。列表支持名称或路径搜索、类型与状态筛选、详情及分块预览。删除以 `document_id` 定位所有分块，并清理项目托管的文件和解析产物。批量删除逐篇返回结果。正在解析或向量化的文档需等待处理结束后删除。
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `KNOWLEDGE_DATA_DIR` | `app/knowledge/data` | 托管文件、解析产物及历史审计备份目录 |
+| `KNOWLEDGE_MAX_FILE_MB` | `50` | 单文件限制，按 1024 × 1024 字节计算 |
+| `KNOWLEDGE_MAX_BATCH_FILES` | `200` | 每批上传的文件数量上限 |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | 知识库嵌入模型使用的 Ollama 地址 |
+
+当前后台消费者和 Chroma 写入按单应用进程运行。知识库使用 `bge-m3`，默认检索最多 6 个相关分块。完整架构、状态流转、接口示例、恢复机制和历史来源登记见模块文档。[知识库模块说明](docs/models/knowledge.md)
+
 ## API 与流式响应
 
 网页正式聊天使用 `POST /api/v1/chat/messages/stream` 接收 SSE。请求正文示例：
@@ -248,6 +306,8 @@ npm run dev
 
 原有 `POST /api/v1/chat/messages` JSON 接口及命令行调用保持兼容。其他端点请以 `/docs` 中实际注册的 API 为准。
 
+知识库管理接口使用 `/api/v1/knowledge` 前缀。`POST /imports` 上传并创建任务，`GET /imports/{job_id}` 获取处理进度，`GET /documents` 获取文档列表，`GET /documents/{id}/chunks` 预览分块，`DELETE /documents/{id}` 和 `POST /documents/batch-delete` 执行删除。参数与响应详见模块文档。[知识库 API](docs/models/knowledge.md#http-接口)
+
 ## 测试与构建
 
 在项目根目录运行后端测试：
@@ -255,6 +315,15 @@ npm run dev
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ```
+
+知识库专项测试使用临时 SQLite、真实 Chroma 和确定性测试嵌入，覆盖导入检索、重复检测、同名文件、失败重试、重启恢复、删除隔离和历史来源登记。
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/test_knowledge.py -q
+.\.venv\Scripts\python.exe -m alembic check
+```
+
+真实 Ollama 与 MinerU 联调记录见实施文档。其中记录的测试数量与结果对应当次验收，后续以实际执行结果为准。[知识库实施与验收记录](KNOWLEDGE_MANAGEMENT.md)
 
 运行前端测试与生产构建：
 
@@ -269,6 +338,8 @@ npm run build
 - `.env` 中可能包含数据库凭据、API 密钥和扩展令牌；不要提交或公开分享。
 - 对话列表、消息和草稿存储在浏览器本地；LangGraph checkpoint 存储在 `DB_URI` 指向的数据库。
 - Mem0 长期记忆默认保存在本地 `app/memory/data/`；该目录应作为用户数据对待，备份或清理前先确认内容。
+- 知识库数据备份需覆盖 `DATABASE_URL` 中的管理表、`app/knowledge/chroma_db/` 和 `KNOWLEDGE_DATA_DIR`，建议停服后同步备份。
+- PDF 解析的资源使用和外部服务访问取决于本机 MinerU 配置。当前管理 API 面向本地个人使用，服务默认绑定 `127.0.0.1`。
 - 模型请求会发送到你在 `.env` 中配置的模型服务；请按相应服务的隐私政策处理敏感信息。
 
 ## 常见问题
@@ -289,6 +360,14 @@ npm run build
 
 开发模式使用 `npm run dev`；一键启动模式会在启动时重新构建。重新构建后若服务正在运行，重启服务以加载新产物。
 
+**知识库管理提示服务未就绪**
+
+先执行 `python -m alembic upgrade head`，确认 `DATABASE_URL` 可连接，再重启应用并查看后台日志。`/health` 当前显示 Agent 与长期记忆状态，知识库管理状态需通过文档列表接口和日志检查。
+
+**文件已上传，但还不能检索**
+
+查看“导入任务”中的解析或向量化阶段。检查 Ollama 和 `bge-m3` 是否可用，PDF 还需检查 MinerU 模型、推理配置和写入权限。任务失败后点击“重试失败文档”。历史向量导入文档列表的流程见模块说明。[知识库运行与排查](docs/models/knowledge.md#运行与故障排查)
+
 **Windows 下数据库连接或事件循环报错**
 
 优先使用 `python -m app.server` 或 `start_web.py` 启动，不要直接以未配置 selector loop 的方式调用 Uvicorn。
@@ -300,4 +379,6 @@ npm run build
 - [技能规格](docs/skill-specification.md)
 - [技能加载说明](docs/models/skill-loading.md)
 - [视频模块说明](docs/models/video.md)
+- [知识库模块说明](docs/models/knowledge.md)
+- [知识库实施与验收记录](KNOWLEDGE_MANAGEMENT.md)
 - [变更记录](CHANGELOG.md)

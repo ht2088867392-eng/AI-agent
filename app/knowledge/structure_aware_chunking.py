@@ -54,7 +54,7 @@ def _build_tree(md_text: str) -> Dict:
     return root
 
 
-def _collect_roots(root: Dict, split_level: Optional[int]) -> List:
+def _collect_roots(root: Dict, split_level: Optional[int], preserve_parent_text: bool = True) -> List:
     """收集「块起点」节点及其父级链。
 
     标题级别 >= split_level 的节点成为块起点，更粗层级继续下钻；
@@ -65,9 +65,12 @@ def _collect_roots(root: Dict, split_level: Optional[int]) -> List:
 
     def rec(node, path):
         if not node["children"]:
-            if node["level"] > 0 and node["body"]:
+            if node["body"] and (preserve_parent_text or node["level"] > 0):
                 roots.append((node, path))
             return
+        # Preserve introduction text and parent-section prose before descending.
+        if preserve_parent_text and any(line.strip() for line in node["body"]):
+            roots.append(({**node, "children": []}, path))
         for c in node["children"]:
             p = path + [(c["level"], c["title"])]
             if split_level is not None and c["level"] >= split_level:
@@ -102,6 +105,7 @@ def structure_chunk(
         split_level: Optional[int] = None,
         max_len: int = 256,
         min_len: int = 20,
+        preserve_parent_text: bool = True,
 ) -> List[Dict]:
     """结构切分。
 
@@ -116,7 +120,7 @@ def structure_chunk(
         其中父级标题链（含当前标题）全部排在正文前面。
     """
     chunks = []
-    for node, path in _collect_roots(_build_tree(md_text), split_level):
+    for node, path in _collect_roots(_build_tree(md_text), split_level, preserve_parent_text):
         header_lines = ["#" * lv + " " + t for lv, t in path]
         body = _render_body(node).strip()
         if not body:
@@ -149,10 +153,10 @@ def structure_chunk(
 
 
 # 获取Document对象列表，用于向量化
-def _load_and_chunk(md_path: str | Path):
+def _load_and_chunk(md_path: str | Path, *, preserve_parent_text: bool = True):
     """读取原始 md 并按标题结构切块。"""
     text = Path(md_path).read_text(encoding="utf-8")
-    chunks = structure_chunk(text, split_level=6)       # 控制切分层级
+    chunks = structure_chunk(text, split_level=6, preserve_parent_text=preserve_parent_text)
     documents = [
         Document(page_content=c["text"], metadata={**c["meta"], "source": Path(md_path).name}) for c in chunks
     ]

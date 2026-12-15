@@ -37,6 +37,8 @@ dependencies = [
     "python-dotenv>=1.2.3",
     "mem0ai==2.2.1",
     "langchain-tavily>=0.2.18",
+    "python-multipart>=0.0.33",
+    "python-docx>=1.2.0",
 ]
 
 [dependency-groups]

@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     MEMORY_EMBEDDER_MODEL: str = "bge-m3"
     MEMORY_EMBEDDING_DIMS: int = Field(default=1024, ge=1)
     OLLAMA_BASE_URL: str = "http://localhost:11434"
+    KNOWLEDGE_DATA_DIR: Path = BASE_DIR / "app" / "knowledge" / "data"
+    KNOWLEDGE_MAX_FILE_MB: int = Field(default=50, ge=1, le=500)
+    KNOWLEDGE_MAX_BATCH_FILES: int = Field(default=200, ge=1, le=1000)
     TAVILY_API_KEY: str
     TAVILY_MCP_URL: str = "https://mcp.tavily.com/mcp/"
     model_config = SettingsConfigDict(
