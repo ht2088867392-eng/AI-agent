@@ -3,8 +3,9 @@ from typing import List
 from langchain.tools import tool
 from app.knowledge.service import KnowledgeService
 from langchain_core.documents import Document
+from app.config import Config
 
-knowledge = KnowledgeService()
+knowledge = KnowledgeService(base_url=Config.OLLAMA_BASE_URL)
 
 
 @tool

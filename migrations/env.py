@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
 from app.db.models import VideoRecord
+from app.knowledge.models import KnowledgeDocument, KnowledgeImportJob, KnowledgeImportItem
 from sqlmodel import SQLModel
 from app.config import Config
 

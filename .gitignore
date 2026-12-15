@@ -23,6 +23,7 @@ frontend/.test-build/
 
 # 本地应用数据
 app/knowledge/chroma_db/
+app/knowledge/data/
 app/memory/data/
 .mem0-runtime/
 app/db/resources
@@ -36,7 +37,10 @@ Thumbs.db
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
-/docs/
+/docs/*
+!/docs/models/
+/docs/models/*
+!/docs/models/knowledge.md
 
 /scripts/
 /app/knowledge/pdf_parser_chunking/

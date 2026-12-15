@@ -11,17 +11,35 @@ from app.api.chat_records import chat_router
 from app.api.video_records import video_router
 from app.api.memories import memory_router
 from app.memory.client import memory_service_context
+from app.api.knowledge_recodes import knowledge_router
+from app.knowledge.manager import KnowledgeManager
+from app.tools.knowledge_tools import knowledge
+from app.db.main import AsyncSessionLocal
+from app.config import Config
+import logging
 
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    async with memory_service_context() as memory_service:
-        async with get_agent(memory_service=memory_service) as agent:
-            application.state.agent = agent
-            application.state.memory_service = memory_service
-            yield
-        application.state.agent = None
-        application.state.memory_service = None
+    service = KnowledgeManager(AsyncSessionLocal, knowledge, Config.KNOWLEDGE_DATA_DIR,
+        max_file_mb=Config.KNOWLEDGE_MAX_FILE_MB, max_files=Config.KNOWLEDGE_MAX_BATCH_FILES)
+    application.state.knowledge_manager = None
+    try:
+        await service.start()
+        application.state.knowledge_manager = service
+    except Exception:
+        logging.getLogger(__name__).exception("知识库管理未启动，请先执行 alembic upgrade head")
+    try:
+        async with memory_service_context() as memory_service:
+            async with get_agent(memory_service=memory_service) as agent:
+                application.state.agent = agent
+                application.state.memory_service = memory_service
+                yield
+            application.state.agent = None
+            application.state.memory_service = None
+    finally:
+        await service.stop()
+        application.state.knowledge_manager = None
 
 
 app = FastAPI(
@@ -54,6 +72,7 @@ app.add_middleware(
 app.include_router(video_router)
 app.include_router(chat_router)
 app.include_router(memory_router)
+app.include_router(knowledge_router)
 
 
 @app.get("/health")

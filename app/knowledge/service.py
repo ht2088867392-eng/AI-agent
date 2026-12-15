@@ -1,87 +1,118 @@
+"""Shared Chroma access for ingestion and the Agent's retriever API."""
 from pathlib import Path
-from langchain_ollama import OllamaEmbeddings
+from threading import RLock
+from typing import Any
 from langchain_chroma import Chroma
+from langchain_core.documents import Document
+from langchain_core.retrievers import BaseRetriever
+from langchain_ollama import OllamaEmbeddings
 
-from app.knowledge.pdf_parser_chunking.service import get_documents
-from app.knowledge.structure_aware_chunking import _load_and_chunk
-
-# 持久化向量库
 PERSIST_DIR = str(Path(__file__).parent / "chroma_db")
 COLLECTION_NAME = "knowledge"
 
 
+class KnowledgeRetriever(BaseRetriever):
+    service: Any
+    k: int = 6
+
+    def _get_relevant_documents(self, query: str, *, run_manager) -> list[Document]:
+        return self.service.retrieve(query, self.k)
+
+
 class KnowledgeService:
-    def __init__(self):
-        self.embeddings_model = OllamaEmbeddings(model="bge-m3")
-
-    def detect_file_type(self, path: str | Path) -> str:
-        """根据扩展名判断文件类型，返回处理器标识。"""
-        suffix_map = {
-            '.md': 'markdown',
-            '.pdf': 'pdf',
-            '.txt': 'text',
-            '.docx': 'word',
-        }
-        ext = Path(path).suffix.lower()  # '.pdf'，无扩展名时为 ''
-        if ext not in suffix_map:
-            raise ValueError(f"不支持的文件类型: {path}")
-        return suffix_map[ext]
-
-    def build(self, md_path: str | Path):
-        """
-        构建向量库并持久化到磁盘（只在首次或文档更新时调用）。
-        :param md_path:需要向量化文件的绝对路径
-        """
-        file_type = self.detect_file_type(md_path)
-        print(f"文件类型：{file_type}")
-        # pdf文档向量化
-        if file_type == "pdf":
-            documents = get_documents(md_path)
-        # md文档向量化
-        else:
-            documents = _load_and_chunk(md_path)
-        # from_documents + persist_directory：向量自动落盘
-        Chroma.from_documents(
-            documents=documents,
-            embedding=self.embeddings_model,
-            persist_directory=PERSIST_DIR,
-            collection_name=COLLECTION_NAME,
-        )
+    def __init__(self, *, persist_directory=PERSIST_DIR, embeddings=None, base_url="http://localhost:11434"):
+        self.embeddings_model = embeddings or OllamaEmbeddings(model="bge-m3", base_url=base_url)
+        self.persist_directory = str(persist_directory)
+        self._store = None
+        self.lock = RLock()
+        self.blocked_ids = set()
 
     def get_vectorstore(self) -> Chroma:
-        """加载磁盘上已存在的向量库（不重复写入）。"""
-        print("已加载向量库")
-        return Chroma(
-            collection_name=COLLECTION_NAME,
-            embedding_function=self.embeddings_model,
-            persist_directory=PERSIST_DIR,
-        )
+        with self.lock:
+            if self._store is None:
+                self._store = Chroma(collection_name=COLLECTION_NAME,
+                    embedding_function=self.embeddings_model, persist_directory=self.persist_directory)
+            return self._store
+
+    @property
+    def collection(self):
+        return self.get_vectorstore()._collection
+
+    def detect_file_type(self, path: str | Path) -> str:
+        from app.knowledge.ingestion import SUPPORTED_EXTENSIONS
+        suffix = Path(path).suffix.lower()
+        if suffix not in SUPPORTED_EXTENSIONS:
+            raise ValueError(f"不支持的文件类型: {suffix}")
+        return {".md": "markdown", ".txt": "text", ".pdf": "pdf", ".docx": "word"}[suffix]
+
+    def write(self, document_id: str, filename: str, relative_path: str, documents: list[Document], progress):
+        for start in range(0, len(documents), 32):
+            batch = documents[start:start + 32]
+            texts = [doc.page_content for doc in batch]
+            embeddings = self.embeddings_model.embed_documents(texts)
+            metadatas = []
+            for index, doc in enumerate(batch, start):
+                metadata = {key: value for key, value in doc.metadata.items()
+                            if isinstance(value, (str, int, float, bool))}
+                metadata.update(document_id=document_id, source=filename, relative_path=relative_path,
+                                chunk_index=index, kb_state="staging")
+                metadatas.append(metadata)
+            with self.lock:
+                self.collection.upsert(ids=[f"{document_id}:{i}" for i in range(start, start + len(batch))],
+                    documents=texts, metadatas=metadatas, embeddings=embeddings)
+            progress(start + len(batch))
+
+    def set_state(self, document_id: str, state: str):
+        with self.lock:
+            records = self.collection.get(where={"document_id": document_id}, include=["metadatas"])
+            for start in range(0, len(records["ids"]), 256):
+                self.collection.update(ids=records["ids"][start:start + 256],
+                    metadatas=[{**meta, "kb_state": state} for meta in records["metadatas"][start:start + 256]])
+
+    def delete(self, document_id: str):
+        with self.lock:
+            self.collection.delete(where={"document_id": document_id})
+
+    def chunks(self, document_id: str) -> list[dict]:
+        with self.lock:
+            records = self.collection.get(where={"document_id": document_id}, include=["documents", "metadatas"])
+        chunks = [{"id": ident, "content": text, "metadata": meta}
+                  for ident, text, meta in zip(records["ids"], records["documents"], records["metadatas"])]
+        return sorted(chunks, key=lambda chunk: chunk["metadata"].get("chunk_index", 0))
+
+    def retrieve(self, query: str, k: int = 6) -> list[Document]:
+        with self.lock:
+            # IDs include historical records whose metadata predates management.
+            records = self.collection.get(include=["metadatas"])
+            eligible = [ident for ident, meta in zip(records["ids"], records["metadatas"])
+                        if (meta or {}).get("kb_state", "ready") == "ready"
+                        and (meta or {}).get("document_id") not in self.blocked_ids]
+            if not eligible:
+                return []
+        embedding = self.embeddings_model.embed_query(query)
+        with self.lock:
+            # Recheck after embedding because a deletion may have committed meanwhile.
+            records = self.collection.get(ids=eligible, include=["metadatas"])
+            eligible = [ident for ident, meta in zip(records["ids"], records["metadatas"])
+                        if (meta or {}).get("kb_state", "ready") == "ready"
+                        and (meta or {}).get("document_id") not in self.blocked_ids]
+            if not eligible:
+                return []
+            result = self.collection.query(query_embeddings=[embedding], ids=eligible,
+                n_results=min(max(k, 1), len(eligible)), include=["documents", "metadatas"])
+            return [Document(page_content=text, metadata=meta or {})
+                    for text, meta in zip(result["documents"][0], result["metadatas"][0])]
 
     def search(self, k: int = 6):
-        """从已落盘的向量库检索。"""
-        retriever = self.get_vectorstore().as_retriever(
-            search_type="similarity",
-            search_kwargs={"k": k}
-        )
-        return retriever
+        return KnowledgeRetriever(service=self, k=k)
 
-
-if __name__ == "__main__":
-    from langchain_core.prompts import PromptTemplate
-    from app.agent.agent import model
-
-    service = KnowledgeService()
-
-    # 首次（或 md 有更新时）才建库落盘；之后这行可注释掉
-    # service.build("E:/笔记/我的脑图/AI应用开发学习/提示词模板范例.md")
-
-    # 之后每次运行直接加载磁盘向量检索
-    document = service.search().invoke("智能体里怎么使用提示词")
-    # for doc in documents:
-    #     print(doc.page_content, "\n---")
-
-    prompt = PromptTemplate(
-        template="你是一个知识库助手，请根据通过RAG技术从知识库中检索出的内容，回答用户的问题。请确保答案来自知识库中的信息。问题：{question}，检索到的内容：{context}",
-        input_variables=["question", "context"]
-    )
-    print(model.invoke(prompt.format(question="智能体里怎么使用提示词", context=document.page_content)))
+    def build(self, md_path: str | Path):
+        import asyncio
+        from app.knowledge.manager import KnowledgeManager
+        from app.db.main import AsyncSessionLocal
+        from app.config import Config
+        async def run():
+            manager = KnowledgeManager(AsyncSessionLocal, self, Config.KNOWLEDGE_DATA_DIR)
+            await manager.import_local(Path(md_path))
+            await manager.drain()
+        return asyncio.run(run())
